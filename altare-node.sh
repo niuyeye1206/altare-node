@@ -43,15 +43,7 @@ EOF
   chmod 600 "$INFO_FILE"
 }
 
-# ---------- 工具：保证 python3 与拿公网 IP ----------
-ensure_python3() {
-  command -v python3 >/dev/null 2>&1 && return 0
-  echo "正在安装 python3..."
-  export DEBIAN_FRONTEND=noninteractive
-  (apt-get update -qq && apt-get install -y -qq python3) 2>/dev/null
-  command -v python3 >/dev/null 2>&1
-}
-
+# ---------- 工具：拿公网 IP ----------
 get_public_ip() {
   local ip
   ip=$(curl -s --max-time 10 ifconfig.me 2>/dev/null)
@@ -93,6 +85,38 @@ write_config() {
       "listen_port": $SB_PORT,
       "users": [{"uuid": "$UUID", "flow": ""}],
       "transport": {"type": "ws", "path": "$WS_PATH"}
+    }
+  ],
+  "outbounds": [{"type": "direct", "tag": "direct"}]
+}
+EOF
+}
+
+# 重写整份配置：VLESS + HY2（不用 python3，直接 heredoc）
+write_config_hy2() {
+  local hp="$1"
+  mkdir -p "$CONF_DIR"
+  cat > "$CONF" <<EOF
+{
+  "log": {"level": "info"},
+  "inbounds": [
+    {
+      "type": "vless",
+      "tag": "vless-in",
+      "listen": "127.0.0.1",
+      "listen_port": $SB_PORT,
+      "users": [{"uuid": "$UUID", "flow": ""}],
+      "transport": {"type": "ws", "path": "$WS_PATH"}
+    },
+    {
+      "type": "hysteria2",
+      "tag": "hy2-in",
+      "listen": "0.0.0.0",
+      "listen_port": $hp,
+      "users": [{"password": "$UUID"}],
+      "tls": {"enabled": true,
+              "certificate_path": "/root/sing-box-conf/cert.pem",
+              "key_path": "/root/sing-box-conf/key.pem"}
     }
   ],
   "outbounds": [{"type": "direct", "tag": "direct"}]
@@ -162,7 +186,6 @@ do_install() {
     apt-get update -qq
     apt-get install -y -qq curl ca-certificates procps iproute2 uuid-runtime
   fi
-  ensure_python3 || echo "警告：python3 装不上，以后加 HY2 会失败。"
   cd /root
   if [ ! -x "$SB_BIN" ]; then
     echo "下载 sing-box 1.14.4..."
@@ -323,30 +346,11 @@ do_proto() {
       read -rp "HY2 监听 UDP 端口（默认 25160，即 SSH 那个端口号的 UDP）: " hp
       [ -z "$hp" ] && hp="25160"
       load_info
-      if ! ensure_python3; then
-        echo "装不上 python3，HY2 加不了（改配置要用 python3），先去装 python3 再来。"
-        return
-      fi
       if [ ! -f "$CONF_DIR/cert.pem" ]; then
         openssl req -x509 -newkey rsa:2048 -keyout "$CONF_DIR/key.pem" -out "$CONF_DIR/cert.pem" -days 365 -nodes -subj "/CN=www.bing.com" 2>/dev/null && echo "证书已生成"
       fi
-      python3 - "$hp" <<'PYEOF'
-import json, sys
-hp = int(sys.argv[1])
-p = "/root/sing-box-conf/config.json"
-d = json.load(open(p))
-d["inbounds"] = [i for i in d["inbounds"] if i.get("type") != "hysteria2"]
-d["inbounds"].append({
-  "type": "hysteria2", "tag": "hy2-in",
-  "listen": "0.0.0.0", "listen_port": hp,
-  "users": [{"password": d["inbounds"][0]["users"][0]["uuid"]}],
-  "tls": {"enabled": True,
-          "certificate_path": "/root/sing-box-conf/cert.pem",
-          "key_path": "/root/sing-box-conf/key.pem"}
-})
-json.dump(d, open(p, "w"), indent=2)
-print("HY2 已写入配置，端口", hp)
-PYEOF
+      write_config_hy2 "$hp"
+      echo "HY2 已写入配置，端口 $hp"
       /root/sing-box check -c "$CONF" && echo "配置 OK"
       stop_node; start_node
       echo ""
@@ -361,18 +365,9 @@ PYEOF
       echo "在手机上测一下，超时就是 UDP 没映射出来，用不了。"
       ;;
     2)
-      if ! ensure_python3; then
-        echo "装不上 python3，HY2 删不了，先去装 python3 再来。"
-        return
-      fi
-      python3 - <<'PYEOF'
-import json
-p = "/root/sing-box-conf/config.json"
-d = json.load(open(p))
-d["inbounds"] = [i for i in d["inbounds"] if i.get("type") != "hysteria2"]
-json.dump(d, open(p, "w"), indent=2)
-print("HY2 已删除")
-PYEOF
+      load_info
+      write_config
+      echo "HY2 已删除"
       /root/sing-box check -c "$CONF" && echo "配置 OK"
       stop_node; start_node
       echo "已删除 HY2 并重启。"
