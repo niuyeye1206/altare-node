@@ -43,6 +43,23 @@ EOF
   chmod 600 "$INFO_FILE"
 }
 
+# ---------- 工具：保证 python3 与拿公网 IP ----------
+ensure_python3() {
+  command -v python3 >/dev/null 2>&1 && return 0
+  echo "正在安装 python3..."
+  export DEBIAN_FRONTEND=noninteractive
+  (apt-get update -qq && apt-get install -y -qq python3) 2>/dev/null
+  command -v python3 >/dev/null 2>&1
+}
+
+get_public_ip() {
+  local ip
+  ip=$(curl -s --max-time 10 ifconfig.me 2>/dev/null)
+  [ -z "$ip" ] && ip=$(curl -s --max-time 10 ipinfo.io/ip 2>/dev/null)
+  [ -z "$ip" ] && ip=$(curl -s --max-time 10 api.ipify.org 2>/dev/null)
+  echo "$ip"
+}
+
 # ---------- 状态 ----------
 is_running() { pgrep -x "$1" >/dev/null 2>&1; }
 
@@ -145,6 +162,7 @@ do_install() {
     apt-get update -qq
     apt-get install -y -qq curl ca-certificates procps iproute2 uuid-runtime
   fi
+  ensure_python3 || echo "警告：python3 装不上，以后加 HY2 会失败。"
   cd /root
   if [ ! -x "$SB_BIN" ]; then
     echo "下载 sing-box 1.14.4..."
@@ -305,6 +323,10 @@ do_proto() {
       read -rp "HY2 监听 UDP 端口（默认 25160，即 SSH 那个端口号的 UDP）: " hp
       [ -z "$hp" ] && hp="25160"
       load_info
+      if ! ensure_python3; then
+        echo "装不上 python3，HY2 加不了（改配置要用 python3），先去装 python3 再来。"
+        return
+      fi
       if [ ! -f "$CONF_DIR/cert.pem" ]; then
         openssl req -x509 -newkey rsa:2048 -keyout "$CONF_DIR/key.pem" -out "$CONF_DIR/cert.pem" -days 365 -nodes -subj "/CN=www.bing.com" 2>/dev/null && echo "证书已生成"
       fi
@@ -328,11 +350,21 @@ PYEOF
       /root/sing-box check -c "$CONF" && echo "配置 OK"
       stop_node; start_node
       echo ""
-      echo "HY2 链接（服务器地址填你这台机的 SSH 域名和端口）："
-      echo "hysteria2://$UUID@<你的SSH域名>:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+      PUB_IP=$(get_public_ip)
+      if [ -n "$PUB_IP" ]; then
+        echo "HY2 链接："
+        echo "hysteria2://$UUID@$PUB_IP:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+      else
+        echo "没拿到公网 IP，HY2 链接（把 <服务器IP> 换成这台机的公网 IP）："
+        echo "hysteria2://$UUID@<服务器IP>:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+      fi
       echo "在手机上测一下，超时就是 UDP 没映射出来，用不了。"
       ;;
     2)
+      if ! ensure_python3; then
+        echo "装不上 python3，HY2 删不了，先去装 python3 再来。"
+        return
+      fi
       python3 - <<'PYEOF'
 import json
 p = "/root/sing-box-conf/config.json"
