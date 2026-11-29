@@ -289,6 +289,18 @@ do_info() {
   echo "VLESS 链接："
   vless_link
   echo ""
+  if [ -f "$CONF" ] && grep -q 'hysteria2' "$CONF"; then
+    local hp pub
+    hp=$(grep -A3 '"type": *"hysteria2"' "$CONF" | grep '"listen_port"' | grep -o '[0-9]*' | head -1)
+    pub=$(get_public_ip)
+    echo "HY2 链接："
+    if [ -n "$pub" ] && [ -n "$hp" ]; then
+      echo "hysteria2://$UUID@$pub:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+    else
+      echo "hysteria2://$UUID@<服务器IP>:${hp:-?}?sni=www.bing.com&insecure=1#Altare-HY2"
+    fi
+    echo ""
+  fi
   echo "订阅：把上面这行存成 txt 即可。"
 }
 
