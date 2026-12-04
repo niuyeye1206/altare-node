@@ -6,7 +6,7 @@
 #   bash altare-node.sh
 # 以后管理：直接跑 bash altare-node.sh 进菜单。
 #
-# 要求：Debian/Ubuntu 容器，root 运行，有 apt 和外网。
+# 要求：Debian/Ubuntu 容器，root 运行，有 apt 和外网。依赖（curl 等）缺了启动时自动装。
 # 注意：Altare 容器没有 systemd，全部用 nohup 后台跑；
 #       自启靠 /root/start-node.sh + 看门狗，面板 Startup Command 里先跑它。
 
@@ -21,6 +21,24 @@ START_SH="/root/start-node.sh"
 WATCHDOG_SH="/root/watchdog.sh"
 SB_LOG="/root/sing-box.log"
 CF_LOG="/root/cloudflared.log"
+
+# ---------- 依赖自检：缺什么装什么 ----------
+ensure_deps() {
+  local need=""
+  for c in curl tar openssl python3; do
+    command -v "$c" >/dev/null 2>&1 || need="$need $c"
+  done
+  command -v pgrep >/dev/null 2>&1 || need="$need procps"
+  command -v ss >/dev/null 2>&1 || need="$need iproute2"
+  command -v uuidgen >/dev/null 2>&1 || need="$need uuid-runtime"
+  [ -f /etc/ssl/certs/ca-certificates.crt ] || need="$need ca-certificates"
+  if [ -n "$need" ]; then
+    echo "缺少依赖:$need，正在安装..."
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq $need
+  fi
+}
 
 # ---------- 读已保存的信息 ----------
 load_info() {
@@ -403,6 +421,7 @@ do_logs() {
 }
 
 # ---------- 主菜单 ----------
+ensure_deps
 while true; do
   clear
   echo "Telegram群组：https://t.me/eooceu"
