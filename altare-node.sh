@@ -70,6 +70,29 @@ get_public_ip() {
   echo "$ip"
 }
 
+# ---------- 工具：拿 IP 归属地国家码（两位大写，如 SG/JP/US） ----------
+get_country_code() {
+  local cc
+  cc=$(curl -s --max-time 10 ipinfo.io/country 2>/dev/null | tr -d ' \r\n')
+  [ -z "$cc" ] && cc=$(curl -s --max-time 10 "http://ip-api.com/line/?fields=countryCode" 2>/dev/null | tr -d ' \r\n')
+  cc=$(echo "$cc" | tr 'a-z' 'A-Z')
+  case "$cc" in
+    [A-Z][A-Z]) echo "$cc" ;;
+    *) echo "" ;;
+  esac
+}
+
+# ---------- 工具：节点名（IP 归属地优先，如 Altare-SG；查不到回退域名） ----------
+node_name() {
+  local cc
+  cc=$(get_country_code)
+  if [ -n "$cc" ]; then
+    echo "Altare-$cc"
+  else
+    echo "Altare-$(echo "$ARGO_DOMAIN" | cut -d. -f1 | sed 's/altare-//;s/^./\U&/')"
+  fi
+}
+
 # ---------- 状态 ----------
 is_running() { pgrep -x "$1" >/dev/null 2>&1; }
 
@@ -86,7 +109,8 @@ vless_link() {
   load_info
   local enc
   enc=$(python3 -c "import urllib.parse; print(urllib.parse.quote('$WS_PATH?ed=2560', safe=''))" 2>/dev/null || echo "%2Fvless-argo%3Fed%3D2560")
-  local name="Altare-$(echo "$ARGO_DOMAIN" | cut -d. -f1 | sed 's/altare-//;s/^./\U&/')"
+  local name
+  name=$(node_name)
   echo "vless://$UUID@$ARGO_DOMAIN:443?encryption=none&security=tls&sni=$ARGO_DOMAIN&fp=chrome&type=ws&host=$ARGO_DOMAIN&path=$enc#$name"
 }
 
@@ -313,9 +337,9 @@ do_info() {
     pub=$(get_public_ip)
     echo "HY2 链接："
     if [ -n "$pub" ] && [ -n "$hp" ]; then
-      echo "hysteria2://$UUID@$pub:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+      echo "hysteria2://$UUID@$pub:$hp?sni=www.bing.com&insecure=1#$(node_name)-HY2"
     else
-      echo "hysteria2://$UUID@<服务器IP>:${hp:-?}?sni=www.bing.com&insecure=1#Altare-HY2"
+      echo "hysteria2://$UUID@<服务器IP>:${hp:-?}?sni=www.bing.com&insecure=1#$(node_name)-HY2"
     fi
     echo ""
   fi
@@ -387,10 +411,10 @@ do_proto() {
       PUB_IP=$(get_public_ip)
       if [ -n "$PUB_IP" ]; then
         echo "HY2 链接："
-        echo "hysteria2://$UUID@$PUB_IP:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+        echo "hysteria2://$UUID@$PUB_IP:$hp?sni=www.bing.com&insecure=1#$(node_name)-HY2"
       else
         echo "没拿到公网 IP，HY2 链接（把 <服务器IP> 换成这台机的公网 IP）："
-        echo "hysteria2://$UUID@<服务器IP>:$hp?sni=www.bing.com&insecure=1#Altare-HY2"
+        echo "hysteria2://$UUID@<服务器IP>:$hp?sni=www.bing.com&insecure=1#$(node_name)-HY2"
       fi
       echo "在手机上测一下，超时就是 UDP 没映射出来，用不了。"
       ;;
