@@ -444,8 +444,32 @@ do_logs() {
   esac
 }
 
+# ---------- 快捷指令（仿老王：跑完自动绑定，敲 altare 即打开菜单） ----------
+create_shortcut() {
+  local wrapper="/root/altare-run.sh"
+  # 已绑好就直接返回，不刷屏
+  for d in /usr/local/bin /usr/bin; do
+    if [ -L "$d/altare" ] && [ "$(readlink "$d/altare")" = "$wrapper" ] && [ -x "$wrapper" ]; then return 0; fi
+  done
+  cat > "$wrapper" << 'EOF'
+#!/usr/bin/env bash
+bash <(curl -sL https://raw.githubusercontent.com/niuyeye1206/altare-node/master/altare-node.sh) "$@"
+EOF
+  chmod +x "$wrapper"
+  for d in /usr/local/bin /usr/bin; do
+    if ln -sf "$wrapper" "$d/altare" 2>/dev/null && [ -x "$d/altare" ]; then
+      echo "快捷指令已创建：以后敲 altare 就打开菜单（$d/altare）"
+      return 0
+    fi
+  done
+  # 软链都建不了，退回别名
+  grep -q "alias altare=" ~/.bashrc 2>/dev/null || echo "alias altare='bash /root/altare-node.sh'" >> ~/.bashrc
+  echo "快捷指令已写入 ~/.bashrc：重进终端后敲 altare 打开菜单"
+}
+
 # ---------- 主菜单 ----------
 ensure_deps
+create_shortcut
 while true; do
   clear
   echo "Telegram群组：https://t.me/eooceu"
