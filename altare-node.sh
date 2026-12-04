@@ -444,12 +444,12 @@ do_logs() {
   esac
 }
 
-# ---------- 快捷指令（仿老王：跑完自动绑定，敲 altare 即打开菜单） ----------
+# ---------- 快捷指令（仿老王：跑完自动绑定，敲 sb 即打开菜单） ----------
 create_shortcut() {
-  local wrapper="/root/altare-run.sh"
+  local wrapper="/root/sb.sh"
   # 已绑好就直接返回，不刷屏
   for d in /usr/local/bin /usr/bin; do
-    if [ -L "$d/altare" ] && [ "$(readlink "$d/altare")" = "$wrapper" ] && [ -x "$wrapper" ]; then return 0; fi
+    if [ -L "$d/sb" ] && [ "$(readlink "$d/sb")" = "$wrapper" ] && [ -x "$wrapper" ]; then return 0; fi
   done
   cat > "$wrapper" << 'EOF'
 #!/usr/bin/env bash
@@ -457,14 +457,14 @@ bash <(curl -sL https://raw.githubusercontent.com/niuyeye1206/altare-node/master
 EOF
   chmod +x "$wrapper"
   for d in /usr/local/bin /usr/bin; do
-    if ln -sf "$wrapper" "$d/altare" 2>/dev/null && [ -x "$d/altare" ]; then
-      echo "快捷指令已创建：以后敲 altare 就打开菜单（$d/altare）"
+    if ln -sf "$wrapper" "$d/sb" 2>/dev/null && [ -x "$d/sb" ]; then
+      echo "快捷指令已创建：以后敲 sb 就打开菜单（$d/sb）"
       return 0
     fi
   done
   # 软链都建不了，退回别名
-  grep -q "alias altare=" ~/.bashrc 2>/dev/null || echo "alias altare='bash /root/altare-node.sh'" >> ~/.bashrc
-  echo "快捷指令已写入 ~/.bashrc：重进终端后敲 altare 打开菜单"
+  grep -q "alias sb=" ~/.bashrc 2>/dev/null || echo "alias sb='bash /root/altare-node.sh'" >> ~/.bashrc
+  echo "快捷指令已写入 ~/.bashrc：重进终端后敲 sb 打开菜单"
 }
 
 # ---------- 主菜单 ----------
